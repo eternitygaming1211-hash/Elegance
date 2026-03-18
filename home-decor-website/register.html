@@ -68,6 +68,7 @@
         .register-card {
             background: var(--glass-bg);
             backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
             border: 1px solid var(--glass-border);
             border-radius: 24px;
             padding: 50px;
@@ -92,6 +93,7 @@
         .preview-card {
             background: var(--glass-bg);
             backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
             border: 1px solid var(--glass-border);
             border-radius: 24px;
             padding: 50px;
@@ -211,6 +213,24 @@
             box-shadow: var(--shadow-hover);
         }
 
+        .btn-register:disabled {
+            opacity: 0.7;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .verification-info {
+            background: rgba(39, 174, 96, 0.2);
+            border: 1px solid rgba(39, 174, 96, 0.4);
+            border-radius: 10px;
+            padding: 16px;
+            margin-top: 20px;
+            font-size: 14px;
+            color: rgba(255, 255, 255, 0.95);
+            text-align: center;
+            display: none;
+        }
+
         .demo-info {
             background: rgba(255, 255, 255, 0.1);
             border: 1px solid rgba(255, 255, 255, 0.2);
@@ -324,7 +344,7 @@
                 <p class="register-subtitle">Join our elegance family today</p>
 
                 <div class="demo-info">
-                    <strong>Demo Signup:</strong> anyemail@test.com / anypass123
+                    <strong>Test Signup:</strong> use real email / password >=6 chars
                 </div>
 
                 <form id="registerForm">
@@ -340,30 +360,36 @@
                     </div>
 
                     <div class="form-group full">
-                        <label for="email">Email Address</label>
+                        <label for="email">Email Address *</label>
                         <input type="email" id="email" placeholder="Enter your email" required>
                     </div>
 
                     <div class="form-row">
                         <div class="form-group">
-                            <label for="password">Password</label>
-                            <input type="password" id="password" placeholder="Create password" required>
+                            <label for="password">Password *</label>
+                            <input type="password" id="password" placeholder="Create password (6+ chars)" required minlength="6">
                             <i class="fas fa-eye-slash eye-icon" id="togglePassword"></i>
                         </div>
                         <div class="form-group">
-                            <label for="confirmPassword">Confirm Password</label>
+                            <label for="confirmPassword">Confirm Password *</label>
                             <input type="password" id="confirmPassword" placeholder="Confirm password" required>
                             <i class="fas fa-eye-slash eye-icon" id="toggleConfirmPassword"></i>
                         </div>
                     </div>
 
-                    <button type="submit" class="btn-register">
+                    <button type="submit" class="btn-register" id="registerBtn">
                         <span id="registerText">Create Account</span>
                         <div class="loading">
                             <i class="fas fa-spinner fa-spin"></i>
                         </div>
                     </button>
                 </form>
+
+                <div id="verificationInfo" class="verification-info">
+                    <i class="fas fa-envelope"></i> 
+                    Check your email for verification link! 
+                    Verify before logging in.
+                </div>
 
                 <div class="login-link">
                     Already have an account? <a href="login.html">Sign in here</a>
@@ -375,7 +401,7 @@
                     <i class="fas fa-crown"></i>
                 </div>
                 <h2 class="preview-title">Welcome to Elegance</h2>
-                <p class="preview-text">Discover premium AR home decor experiences. Create your account to save favorites, track orders, and unlock exclusive collections.</p>
+                <p class="preview-text">Email verification required for account security. Check your inbox (and spam) for verification link.</p>
             </div>
         </div>
     </div>
@@ -386,12 +412,13 @@
     </div>
 
     <script type="module">
-        import { auth } from './firebase.js';
-        import { createUserWithEmailAndPassword } from 'https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js';
+        import { registerUser, sendVerificationEmail } from './firebase.js';
 
         const togglePassword = document.getElementById('togglePassword');
         const toggleConfirmPassword = document.getElementById('toggleConfirmPassword');
         const registerForm = document.getElementById('registerForm');
+        const registerBtn = document.getElementById('registerBtn');
+        const verificationInfo = document.getElementById('verificationInfo');
 
         // Toggle password visibility
         togglePassword.addEventListener('click', function() {
@@ -415,14 +442,13 @@
             e.preventDefault();
             
             const fullName = document.getElementById('fullName').value.trim();
-            const phone = document.getElementById('phone').value.trim();
             const email = document.getElementById('email').value.trim();
             const password = document.getElementById('password').value;
             const confirmPassword = document.getElementById('confirmPassword').value;
             const registerText = document.getElementById('registerText');
             const loading = document.querySelector('.loading');
             
-            // Validation
+            // Client validation
             if (password !== confirmPassword) {
                 showToast('Passwords do not match!', 'error');
                 return;
@@ -434,36 +460,33 @@
             }
             
             // Show loading
+            registerBtn.disabled = true;
             registerText.style.display = 'none';
             loading.style.display = 'block';
             
             try {
-                // Try Firebase signup
-                const userCredential = await createUserWithEmailAndPassword(auth, email, password);
-                localStorage.setItem('loggedIn', 'true');
-                localStorage.setItem('userEmail', email);
-                localStorage.setItem('userName', fullName);
-                showToast('Account created successfully! Redirecting...', 'success');
-                
-                setTimeout(() => {
-                    window.location.href = 'index.html';
-                }, 1500);
-            } catch (error) {
-                // Demo fallback
-                if (email.includes('@') && password.length >= 6) {
-                    localStorage.setItem('loggedIn', 'true');
-                    localStorage.setItem('userEmail', email);
-                    localStorage.setItem('userName', fullName);
-                    showToast('Demo account created! Redirecting...', 'success');
-                    setTimeout(() => {
-                        window.location.href = 'index.html';
-                    }, 1500);
+                // Firebase register
+                const result = await registerUser(email, password);
+                if (result.user) {
+                    // Send verification email
+                    const verifyResult = await sendVerificationEmail(result.user);
+                    if (verifyResult.success) {
+                        localStorage.setItem('pendingEmail', email);
+                        localStorage.setItem('userName', fullName);
+                        verificationInfo.style.display = 'block';
+                        showToast('Account created! Check your email to verify.', 'success');
+                    } else {
+                        showToast('Account created but verification email failed. Please login and verify later.', 'error');
+                    }
                 } else {
-                    showToast('Error: ' + error.message, 'error');
+                    showToast('Registration failed: ' + result.error, 'error');
                 }
+            } catch (error) {
+                showToast('Error: ' + error.message, 'error');
             } finally {
                 registerText.style.display = 'inline';
                 loading.style.display = 'none';
+                registerBtn.disabled = false;
             }
         });
 
@@ -479,7 +502,7 @@
             
             setTimeout(() => {
                 toast.classList.remove('show');
-            }, 4000);
+            }, 5000);
         }
     </script>
 </body>
